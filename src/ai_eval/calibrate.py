@@ -31,7 +31,7 @@ from ai_eval.models import EvalCase, RunResult
 from ai_eval.scorers import build_scorer
 from ai_eval.scorers.base import Scorer
 
-JUDGE_TYPES = ("llm_judge", "judge", "faithfulness")
+JUDGE_TYPES = ("llm_judge", "judge", "faithfulness", "conversation")
 
 
 class ConfusionMatrix(BaseModel):

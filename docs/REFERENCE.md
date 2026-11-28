@@ -202,6 +202,7 @@ One case per line:
 | `checks` | list of strings | `checklist` |
 | `metadata.tags` | list of strings | per-tag pass rates in `compare` |
 | `metadata.judge_criteria` | string | `llm_judge` |
+| `metadata.conversation_criteria` | string | `conversation` judge — whole-dialogue criteria |
 | `metadata.expected_doc_ids` | list of doc ids | `retrieval` — see [Evaluating retrieval](#-evaluating-retrieval-vs-generation) |
 | `metadata.expected_tools` | list of tool names or `{name, args}` | `trajectory` — see [Evaluating agents](#-evaluating-agents) |
 | `metadata.mock_retrieved_ids` / `metadata.mock_tool_calls` | as above | `mock` adapter only: copied into the trace so suites run offline |
@@ -286,6 +287,7 @@ output `Yes, within 30 days.` and records `trace.retrieved_ids == ["policy-3"]`.
 | `checklist` | every string in `checks` appears in the output | `checks` |
 | `llm_judge` | an LLM grades the output against `metadata.judge_criteria` / `expected` (`provider: openai\|anthropic`) | API key |
 | `faithfulness` | an LLM checks every claim is supported by `context` (RAG); skips cases without context | `context`, API key |
+| `conversation` | an LLM grades the whole dialogue (prior `messages` + final response) against `metadata.conversation_criteria` (falls back to `judge_criteria` / `expected`); same as `llm_judge` with `mode: conversation` | API key |
 | `retrieval` | ranked `trace.retrieved_ids` vs. `metadata.expected_doc_ids` — `recall@k`, `hit_rate`, `mrr` | trace + metadata |
 | `trajectory` | agent `trace.tool_calls` vs. `metadata.expected_tools` — `exact_order`, `any_order`, `subset` | trace + metadata |
 

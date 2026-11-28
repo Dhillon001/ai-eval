@@ -18,13 +18,57 @@ Unsupported or contradicted claims make it unfaithful, even if they are true in 
 If the context does not contain the answer, the faithful response says so instead of guessing.
 Return JSON only: {"pass": true|false, "score": 0.0-1.0, "reason": "...", "unsupported_claims": ["..."]}"""
 
+CONVERSATION_RUBRIC = """You are grading a whole multi-turn conversation between a user and an assistant.
+Judge the assistant across every turn, not just the last one: it should stay consistent with what
+it said earlier, remember facts and constraints the user gave, resolve references to earlier turns,
+and satisfy the criteria for the dialogue as a whole.
+Return JSON only: {"pass": true|false, "score": 0.0-1.0, "reason": "..."}"""
+
 DEFAULT_MODELS = {"openai": "gpt-4o-mini", "anthropic": "claude-haiku-5-5", "mock": "replay"}
 
 JUDGE_SYSTEM = "You are an evaluation judge. Output JSON only."
 
+JUDGE_MODES = ("criteria", "faithfulness", "conversation")
+_DEFAULT_RUBRICS = {
+    "criteria": DEFAULT_RUBRIC,
+    "faithfulness": FAITHFULNESS_RUBRIC,
+    "conversation": CONVERSATION_RUBRIC,
+}
+_ROLE_LABELS = {"system": "System", "user": "User", "assistant": "Assistant"}
+
+
+def format_transcript(case: EvalCase, final_response: str | None = None) -> str:
+    """Render a case's conversation as a plain-text transcript for a judge prompt.
+
+    Includes prior ``messages`` and the case ``input`` as the last user turn; with
+    ``final_response`` the assistant's answer to that turn is appended too.
+    """
+    turns = [(m.role, m.content) for m in case.conversation()]
+    if final_response is not None:
+        turns.append(("assistant", final_response))
+    return "\n\n".join(f"[{_ROLE_LABELS[role]}]\n{content}" for role, content in turns)
+
+
+def _history_block(case: EvalCase) -> str:
+    """Prior turns for criteria/faithfulness prompts; empty for single-turn cases so their
+    prompts (and judge cache keys) are unchanged."""
+    if not case.is_multi_turn:
+        return ""
+    history = "\n\n".join(f"[{_ROLE_LABELS[m.role]}]\n{m.content}" for m in case.messages)
+    return f"""
+Conversation so far (earlier turns):
+{history}
+"""
+
 
 class LLMJudgeScorer(Scorer):
     """LLM-as-judge. `mode: faithfulness` grades the answer against `case.context` (RAG).
+
+    For multi-turn cases (``case.messages``) the judge always sees the earlier turns, so a reply
+    like "yes, the blue one" is graded in context. ``mode: conversation`` grades the whole
+    dialogue — every prior turn plus the final response — against whole-dialogue criteria from
+    ``metadata["conversation_criteria"]`` (falling back to ``judge_criteria`` / ``expected``);
+    it is reported as ``conversation``.
 
     ``provider: mock`` runs offline with no client: it replays the verdict stored in the case's
     ``metadata["mock_judge"]`` (``{"pass": bool, "score": float, "reason": str}``), or failing
@@ -44,20 +88,20 @@ class LLMJudgeScorer(Scorer):
         client: Any = None,
         cache: JudgeCache | None = None,
     ):
-        if mode not in ("criteria", "faithfulness"):
-            raise ValueError("llm_judge mode must be 'criteria' or 'faithfulness'")
+        if mode not in JUDGE_MODES:
+            raise ValueError(f"llm_judge mode must be one of {', '.join(map(repr, JUDGE_MODES))}")
         self.provider = provider
         self.model = model or DEFAULT_MODELS.get(provider, "gpt-4o-mini")
         self.mode = mode
-        self.rubric = rubric or (FAITHFULNESS_RUBRIC if mode == "faithfulness" else DEFAULT_RUBRIC)
+        self.rubric = rubric or _DEFAULT_RUBRICS[mode]
         self.pass_threshold = pass_threshold
         if max_retries < 0:
             raise ValueError("max_retries must be >= 0")
         self.max_retries = max_retries
         self._client = client
         self.cache = cache
-        if mode == "faithfulness":
-            self.name = "faithfulness"
+        if mode in ("faithfulness", "conversation"):
+            self.name = mode
 
     def _fail(self, msg: str) -> ScoreResult:
         return ScoreResult(scorer=self.name, passed=False, score=0.0, details={"error": msg})
@@ -70,16 +114,31 @@ class LLMJudgeScorer(Scorer):
 
 Context:
 {case.context}
-
+{_history_block(case)}
 User question:
 {case.input}
 
 Assistant response:
 {run.output}
 """
+        if self.mode == "conversation":
+            criteria = (
+                case.metadata.get("conversation_criteria")
+                or case.metadata.get("judge_criteria")
+                or case.expected
+                or "The assistant is helpful, accurate and consistent across the whole conversation."
+            )
+            return f"""{self.rubric}
+
+Conversation:
+{format_transcript(case, run.output)}
+
+Criteria for the whole conversation:
+{criteria}
+"""
         criteria = case.metadata.get("judge_criteria") or case.expected or "Response is helpful and accurate."
         return f"""{self.rubric}
-
+{_history_block(case)}
 User input:
 {case.input}
 

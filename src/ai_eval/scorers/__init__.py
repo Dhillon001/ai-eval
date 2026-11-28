@@ -17,7 +17,7 @@ def build_scorer(spec: dict[str, Any], cache: JudgeCache | None = None) -> Score
     with ``cache: false``."""
     kind = spec.get("type") or spec.get("name")
     opts = {k: v for k, v in spec.items() if k not in ("type", "name", "cache")}
-    if kind in ("llm_judge", "judge", "faithfulness") and spec.get("cache", True) is not False:
+    if kind in ("llm_judge", "judge", "faithfulness", "conversation") and spec.get("cache", True) is not False:
         opts["cache"] = cache
     if kind == "exact":
         return ExactMatchScorer(**opts)
@@ -27,6 +27,8 @@ def build_scorer(spec: dict[str, Any], cache: JudgeCache | None = None) -> Score
         return LLMJudgeScorer(**opts)
     if kind == "faithfulness":
         return LLMJudgeScorer(mode="faithfulness", **opts)
+    if kind == "conversation":
+        return LLMJudgeScorer(mode="conversation", **opts)
     if kind == "retrieval":
         return RetrievalScorer(**opts)
     if kind == "trajectory":
