@@ -45,7 +45,7 @@ Tests never hit real networks or API keys — use fakes in `tests/fakes.py` / in
 - [x] 32. Docs: README "Multi-turn conversations" section.
 
 ## Test-set generation
-- [ ] 33. Core: document loader + chunker (md/txt, directory walk, stable chunk ids).
+- [x] 33. Core: document loader + chunker (md/txt, directory walk, stable chunk ids).
 - [ ] 34. Core: `ai-eval generate --docs DIR --out FILE --n N` — LLM writes question/answer/expected_doc_ids cases across categories (answerable, unanswerable, multi-hop); `--provider mock` for offline templated generation.
 - [ ] 35. Tests for generation with fake clients and the mock provider.
 - [ ] 36. Core: quality filters — grounding check against the source chunk, near-duplicate question removal, length limits; tests.
