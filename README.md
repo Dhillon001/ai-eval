@@ -378,6 +378,71 @@ ai-eval calibrate --suite configs/calibration_suite.yaml \
 
 ---
 
+## 💬 Multi-turn conversations
+
+Chatbots rarely fail on the first message. They fail on the third: they forget the order number you gave earlier, resolve "it" to the wrong product, ignore a correction, or drop the system prompt's rules halfway through. A multi-turn case tests exactly that moment — **the conversation so far is fixed, and only the next reply is generated and graded.**
+
+### 1. Write the history into the case
+
+Put the earlier turns in `messages`; `input` is the next user turn, the one the system answers:
+
+```json
+{"id": "order-followup",
+ "messages": [
+   {"role": "user", "content": "Where's my order #4821?"},
+   {"role": "assistant", "content": "Order #4821 shipped yesterday with UPS and should arrive Thursday."}],
+ "input": "Can I still change the delivery address?",
+ "checks": ["#4821", "UPS"],
+ "metadata": {"conversation_criteria": "Remembers that #4821 already shipped with UPS; explains the address can't be changed by the store but can be redirected with the carrier."}}
+```
+
+The history is validated on load, so a malformed transcript fails loudly instead of quietly testing something else: optional `system` messages first, then turns alternating `user` / `assistant`, ending with an `assistant` turn (the next user turn is `input`). Cases without `messages` are single-turn and behave exactly as before — mix both in one dataset.
+
+The assistant turns are **scripted**, not generated: you decide what the bot "already said", so every run grades the same situation. Write them the way your bot actually talks (copy them from real logs), and include the awkward ones — a wrong answer the user corrects, a clarifying question, a half-filled booking form.
+
+### 2. Every adapter sends the history
+
+| adapter | what it sends |
+|---|---|
+| `openai`, `anthropic` | the prior turns as chat messages, then `input`; case `system` messages are appended to the adapter's `system_prompt` |
+| `http` | the default body adds `"messages": [...]` for multi-turn cases (single-turn bodies are unchanged); custom templates can use `{messages}` (prior turns) or `{conversation}` (prior turns + `input` as the last user turn) |
+| `mock` | replays `metadata.mock_output`; a `template` may use `{history}`; the turns are copied into the trace |
+
+So the same dataset runs offline against stored replies and against your real bot without changes.
+
+### 3. Grade the reply in context
+
+Two kinds of scorer fit together:
+
+- **`checklist`** — cheap, deterministic facts the reply must carry over from earlier turns (`"#4821"`, `"UPS"`). It catches the classic "Sorry, which order?" without a judge.
+- **`conversation`** — an LLM judge that reads the **whole dialogue** (prior turns + the new reply) and grades it against `metadata.conversation_criteria` (falling back to `judge_criteria` / `expected`). Use it for things a substring can't check: staying in persona, honoring a correction, not re-asking for information the user already gave.
+
+A plain `llm_judge` also sees the earlier turns on multi-turn cases, so a reply like "yes, the blue one" is graded in context; it still grades only against the per-reply criteria. Single-turn prompts — and their judge cache keys — are unchanged.
+
+```yaml
+scorers:
+  - type: checklist           # facts carried over from earlier turns
+  - type: conversation        # whole-dialogue criteria
+    provider: openai          # or anthropic, or mock to replay metadata.mock_judge
+    model: gpt-4o-mini
+    pass_threshold: 0.7
+```
+
+### 4. Try the example
+
+The repo ships 8 store-support conversations — context carry-over, a pronoun to resolve, a user correction, a system-prompt persona that must refuse discounts, an answered clarification, slot filling across turns, a topic switch and a remembered email — with stored replies and judge verdicts, so it runs offline:
+
+```bash
+ai-eval run --suite configs/multiturn_suite.yaml --min-pass-rate 1.0
+# Pass rate: 8/8 (100.0%) | mean score: 0.953
+```
+
+Point it at your bot by switching the suite's adapter to `openai`, `anthropic` or `http` and the `conversation` scorer's `provider` to a real judge. Before gating CI on that judge, [calibrate it](#-can-you-trust-the-judge) — `calibrate` works with `conversation` too.
+
+> **Rule of thumb:** one case per failure mode, not per topic. "Remembers an order number" and "remembers an email" are the same test; "honors a correction" and "follows the system prompt after three turns" are different ones.
+
+---
+
 ## 📚 More
 
 Adapters, cost tracking, retries, the judge cache, benchmarks and every command are in the **[full reference](docs/REFERENCE.md)**.

@@ -198,6 +198,7 @@ One case per line:
 | `id` | string, **required** | everything — results, reports and `compare` match on it |
 | `input` | string, **required** | the adapter (`{input}` in templates) |
 | `context` | string | adapters (`{context}`), `faithfulness` |
+| `messages` | list of `{role, content}` | multi-turn cases — prior turns (`system` first, then alternating `user`/`assistant`, ending with `assistant`); `input` is the next user turn. See the README's "Multi-turn conversations" |
 | `expected` | string | `exact`, `llm_judge` |
 | `checks` | list of strings | `checklist` |
 | `metadata.tags` | list of strings | per-tag pass rates in `compare` |
