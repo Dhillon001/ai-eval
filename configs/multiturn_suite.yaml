@@ -1,0 +1,16 @@
+name: multiturn-support-v1
+description: >
+  8 multi-turn store-support conversations (context carry-over, corrections, clarifications,
+  slot filling, topic switches, system-prompt persona). Each case holds the prior turns in
+  `messages`; the next user turn is `input`. Stored replies and judge verdicts are in the
+  dataset, so it runs offline: ai-eval run --suite configs/multiturn_suite.yaml
+dataset: datasets/examples/multiturn_v1.jsonl
+adapter:
+  type: mock  # replays each case's metadata.mock_output; use openai/anthropic/http to send the history to a real bot
+scorers:
+  - type: checklist  # facts the reply must carry over from earlier turns
+  # Grades the whole dialogue against metadata.conversation_criteria. provider: mock replays
+  # metadata.mock_judge; switch to provider: openai or anthropic (and a model) for a real judge.
+  - type: conversation
+    provider: mock
+    pass_threshold: 0.7
