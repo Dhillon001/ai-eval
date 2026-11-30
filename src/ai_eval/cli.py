@@ -290,6 +290,82 @@ def calibrate(
         raise typer.Exit(code=1)
 
 
+@app.command()
+def generate(
+    docs: Path = typer.Option(..., "--docs", help="Directory (or single .md/.txt file) of source documents"),
+    out: Path = typer.Option(..., "--out", help="Where to write the generated cases (JSONL)"),
+    n: int = typer.Option(20, "--n", min=1, help="Number of cases to generate"),
+    provider: str = typer.Option(
+        "mock", "--provider", help="Generator: mock (offline templates), openai or anthropic"
+    ),
+    model: Optional[str] = typer.Option(None, "--model", help="Model for the openai/anthropic generator"),
+    categories: Optional[str] = typer.Option(
+        None, "--categories",
+        help="Category mix, e.g. 'answerable,multi_hop' or 'answerable=3,unanswerable=1' "
+        "(default: answerable=0.6, unanswerable=0.2, multi_hop=0.2)",
+    ),
+    seed: int = typer.Option(0, "--seed", help="Seed for choosing source chunks"),
+    max_chars: int = typer.Option(1200, "--max-chars", min=1, help="Maximum characters per source chunk"),
+    id_prefix: str = typer.Option("gen", "--id-prefix", help="Prefix for generated case ids"),
+):
+    """Generate question/answer eval cases from source documents."""
+    from ai_eval.documents import DEFAULT_MIN_CHARS, load_documents
+    from ai_eval.generate import (
+        GENERATOR_PROVIDERS,
+        build_generator,
+        generate_cases,
+        parse_categories,
+        write_cases,
+    )
+
+    if provider not in GENERATOR_PROVIDERS:
+        raise typer.BadParameter(
+            f"unknown provider {provider!r}; expected one of {', '.join(GENERATOR_PROVIDERS)}",
+            param_hint="--provider",
+        )
+    root = _project_root()
+    docs_path = docs if docs.is_absolute() else root / docs
+    out_path = out if out.is_absolute() else root / out
+    try:
+        mix = parse_categories(categories)
+        documents = load_documents(docs_path)
+        generator = build_generator(provider, model=model)
+    except FileNotFoundError as e:
+        raise typer.BadParameter(str(e), param_hint="--docs") from e
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+
+    with Progress(
+        SpinnerColumn(), TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(),
+        console=console, transient=True,
+    ) as progress:
+        task = progress.add_task("Generating", total=n)
+        try:
+            res = generate_cases(
+                documents, n, generator, mix=mix, seed=seed, max_chars=max_chars,
+                min_chars=min(DEFAULT_MIN_CHARS, max_chars), id_prefix=id_prefix,
+                on_item_done=lambda _i: progress.advance(task),
+            )
+        except ValueError as e:
+            raise typer.BadParameter(str(e)) from e
+
+    mix_text = ", ".join(f"{k} {v}" for k, v in res.by_category.items()) or "none"
+    console.print(
+        f"Generated {len(res.cases)}/{res.requested} cases from {res.documents} documents "
+        f"({res.chunks} chunks) with {escape(provider)}: {mix_text}"
+    )
+    for failure in res.failures:
+        console.print(
+            f"  [yellow]skipped[/yellow] {failure.category} "
+            f"({escape(', '.join(failure.chunk_ids))}): {escape(failure.error)}"
+        )
+    if not res.cases:
+        console.print("[red]No cases generated[/red]")
+        raise typer.Exit(code=1)
+    write_cases(res.cases, out_path)
+    console.print(f"Wrote {out_path}")
+
+
 @app.command("list-runs")
 def list_runs(limit: int = typer.Option(20, "--limit")):
     store = RunStore.default(_project_root())
