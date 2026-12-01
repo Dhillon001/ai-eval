@@ -455,7 +455,7 @@ def test_cli_reports_skipped_items(docs_dir, tmp_path, monkeypatch):
     client = FakeOpenAIByPrompt(CountingResponder(bad_when="Logs go to stderr"))
     monkeypatch.setattr(gen_mod, "build_generator", lambda provider, model=None: LLMGenerator(provider, client=client))
     res = _invoke("--docs", "docs", "--out", "out.jsonl", "--n", "6", "--provider", "openai",
-                  "--categories", "answerable")
+                  "--categories", "answerable", "--no-filter")
     assert res.exit_code == 0, res.output
     assert "Generated 5/6 cases" in res.output
     assert "skipped answerable (c.md#1): could not parse generator output as JSON" in res.output

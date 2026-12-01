@@ -22,6 +22,11 @@ in the same order. Every generated case is a valid :class:`~ai_eval.models.EvalC
 JSONL) carrying ``metadata.category``, ``metadata.expected_doc_ids``,
 ``metadata.source_chunk_ids`` and ``metadata.tags`` so retrieval scorers, judges and per-tag
 reports work on the output directly.
+
+Passing :class:`~ai_eval.quality.QualityFilters` to :func:`generate_cases` (the CLI does by
+default) drops ungrounded answers, near-duplicate questions and out-of-range lengths; dropped
+items are listed in ``GenerationResult.filtered`` and kept grounded cases record
+``metadata.grounding``.
 """
 
 from __future__ import annotations
@@ -45,6 +50,7 @@ from ai_eval.documents import (
 )
 from ai_eval.llm import DEFAULT_MAX_RETRIES, LLMError, chat, make_client
 from ai_eval.models import EvalCase
+from ai_eval.quality import QualityFilters, check_case
 
 CATEGORIES: tuple[str, ...] = ("answerable", "unanswerable", "multi_hop")
 DEFAULT_MIX: dict[str, float] = {"answerable": 0.6, "unanswerable": 0.2, "multi_hop": 0.2}
@@ -87,9 +93,20 @@ class GenerationFailure(BaseModel):
     error: str
 
 
+class FilteredCase(BaseModel):
+    """A generated item dropped by a quality filter (``reason`` is the filter name)."""
+
+    category: str
+    chunk_ids: list[str]
+    question: str
+    reason: str
+    detail: str = ""
+
+
 class GenerationResult(BaseModel):
     cases: list[EvalCase] = Field(default_factory=list)
     failures: list[GenerationFailure] = Field(default_factory=list)
+    filtered: list[FilteredCase] = Field(default_factory=list)
     requested: int = 0
     documents: int = 0
     chunks: int = 0
@@ -461,10 +478,10 @@ def _unique_doc_ids(chunks: Sequence[Chunk]) -> list[str]:
 
 
 def make_case(
-    case_id: str, item: PlannedItem, pair: QAPair, generator: str
+    case_id: str, item: PlannedItem, pair: QAPair, generator: str, grounding: float | None = None
 ) -> EvalCase:
     doc_ids = [] if item.category == "unanswerable" else _unique_doc_ids(item.chunks)
-    return EvalCase(
+    case = EvalCase(
         id=case_id,
         input=pair.question,
         expected=pair.answer,
@@ -478,6 +495,9 @@ def make_case(
             "generator": generator,
         },
     )
+    if grounding is not None:
+        case.metadata["grounding"] = grounding
+    return case
 
 
 def generate_cases(
@@ -490,8 +510,14 @@ def generate_cases(
     min_chars: int = DEFAULT_MIN_CHARS,
     id_prefix: str = "gen",
     on_item_done: Callable[[int], None] | None = None,
+    filters: QualityFilters | None = None,
 ) -> GenerationResult:
-    """Plan and generate ``n`` cases from ``docs``. Failed items are recorded, not retried."""
+    """Plan and generate ``n`` cases from ``docs``. Failed items are recorded, not retried.
+
+    With ``filters``, each generated pair is checked (length, grounding, near-duplicates against
+    cases already kept) and dropped items go to ``result.filtered`` instead of ``result.cases``.
+    Filtering does not generate replacements, so fewer than ``n`` cases may be returned.
+    """
     if n < 1:
         raise ValueError("n must be >= 1")
     chunks = [c for c in chunk_documents(docs, max_chars=max_chars, min_chars=min_chars) if has_prose(c)]
@@ -502,6 +528,7 @@ def generate_cases(
     gen_label = f"{generator.name}:{getattr(generator, 'model', '')}".rstrip(":")
     result = GenerationResult(requested=n, documents=len(docs), chunks=len(chunks))
     seen_questions: set[str] = set()
+    kept_questions: list[tuple[str, str]] = []
     width = max(3, len(str(n)))
     for i, item in enumerate(items):
         chunk_ids = [c.chunk_id for c in item.chunks]
@@ -511,7 +538,6 @@ def generate_cases(
             if key in seen_questions:
                 raise GenerationError("duplicate question")
             seen_questions.add(key)
-            case = make_case(f"{id_prefix}-{len(result.cases) + 1:0{width}d}", item, pair, gen_label)
         except (GenerationError, LLMError, ValueError) as e:
             result.failures.append(GenerationFailure(category=item.category, chunk_ids=chunk_ids, error=str(e)))
         except Exception as e:  # provider/SDK errors after retries: skip this item, keep going
@@ -519,8 +545,25 @@ def generate_cases(
                 GenerationFailure(category=item.category, chunk_ids=chunk_ids, error=f"{type(e).__name__}: {e}")
             )
         else:
-            result.cases.append(case)
-            result.by_category[item.category] = result.by_category.get(item.category, 0) + 1
+            verdict = (
+                check_case(item.category, pair.question, pair.answer, item.chunks, filters, kept_questions)
+                if filters is not None
+                else None
+            )
+            if verdict is not None and not verdict.kept:
+                result.filtered.append(
+                    FilteredCase(
+                        category=item.category, chunk_ids=chunk_ids, question=pair.question,
+                        reason=verdict.reason or "", detail=verdict.detail,
+                    )
+                )
+            else:
+                case_id = f"{id_prefix}-{len(result.cases) + 1:0{width}d}"
+                grounding = verdict.grounding if verdict is not None else None
+                case = make_case(case_id, item, pair, gen_label, grounding=grounding)
+                result.cases.append(case)
+                kept_questions.append((case.id, pair.question))
+                result.by_category[item.category] = result.by_category.get(item.category, 0) + 1
         if on_item_done:
             on_item_done(i)
     return result

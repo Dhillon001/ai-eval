@@ -307,6 +307,20 @@ def generate(
     seed: int = typer.Option(0, "--seed", help="Seed for choosing source chunks"),
     max_chars: int = typer.Option(1200, "--max-chars", min=1, help="Maximum characters per source chunk"),
     id_prefix: str = typer.Option("gen", "--id-prefix", help="Prefix for generated case ids"),
+    use_filters: bool = typer.Option(
+        True, "--filter/--no-filter",
+        help="Drop ungrounded answers, near-duplicate questions and out-of-range lengths",
+    ),
+    min_grounding: float = typer.Option(
+        0.6, "--min-grounding", min=0.0, max=1.0,
+        help="Minimum share of answer content words found in the source chunk(s)",
+    ),
+    max_similarity: float = typer.Option(
+        0.9, "--max-similarity", min=0.01, max=1.0,
+        help="Drop a question this similar (content-word Jaccard) to an already kept one",
+    ),
+    max_question_chars: int = typer.Option(400, "--max-question-chars", min=1, help="Longest question kept"),
+    max_answer_chars: int = typer.Option(1000, "--max-answer-chars", min=1, help="Longest answer kept"),
 ):
     """Generate question/answer eval cases from source documents."""
     from ai_eval.documents import DEFAULT_MIN_CHARS, load_documents
@@ -317,6 +331,7 @@ def generate(
         parse_categories,
         write_cases,
     )
+    from ai_eval.quality import QualityFilters
 
     if provider not in GENERATOR_PROVIDERS:
         raise typer.BadParameter(
@@ -330,6 +345,16 @@ def generate(
         mix = parse_categories(categories)
         documents = load_documents(docs_path)
         generator = build_generator(provider, model=model)
+        filters = (
+            QualityFilters(
+                min_grounding=min_grounding,
+                max_similarity=max_similarity,
+                max_question_chars=max_question_chars,
+                max_answer_chars=max_answer_chars,
+            )
+            if use_filters
+            else None
+        )
     except FileNotFoundError as e:
         raise typer.BadParameter(str(e), param_hint="--docs") from e
     except ValueError as e:
@@ -344,7 +369,7 @@ def generate(
             res = generate_cases(
                 documents, n, generator, mix=mix, seed=seed, max_chars=max_chars,
                 min_chars=min(DEFAULT_MIN_CHARS, max_chars), id_prefix=id_prefix,
-                on_item_done=lambda _i: progress.advance(task),
+                on_item_done=lambda _i: progress.advance(task), filters=filters,
             )
         except ValueError as e:
             raise typer.BadParameter(str(e)) from e
@@ -359,6 +384,18 @@ def generate(
             f"  [yellow]skipped[/yellow] {failure.category} "
             f"({escape(', '.join(failure.chunk_ids))}): {escape(failure.error)}"
         )
+    if res.filtered:
+        reasons: dict[str, int] = {}
+        for item in res.filtered:
+            reasons[item.reason] = reasons.get(item.reason, 0) + 1
+        console.print(
+            f"Filtered {len(res.filtered)}: " + ", ".join(f"{k} {v}" for k, v in sorted(reasons.items()))
+        )
+        for item in res.filtered:
+            console.print(
+                f"  [yellow]filtered[/yellow] {item.category} ({escape(', '.join(item.chunk_ids))}): "
+                f"{escape(item.reason)} — {escape(item.detail)}"
+            )
     if not res.cases:
         console.print("[red]No cases generated[/red]")
         raise typer.Exit(code=1)
