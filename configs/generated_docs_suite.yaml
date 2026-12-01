@@ -1,0 +1,28 @@
+name: generated-docs-v1
+description: >
+  24 question/answer cases generated from the repo's own documentation (docs/) with the offline
+  mock generator: 14 answerable, 5 unanswerable, 5 multi-hop. Point it at a RAG service that
+  answers questions about ai-eval from its docs. Regenerate the dataset with:
+  ai-eval generate --docs docs --out datasets/examples/generated_docs_v1.jsonl --n 24 --id-prefix docs
+dataset: datasets/examples/generated_docs_v1.jsonl
+adapter:
+  # Your RAG service: POST the question, read the answer and the ids of the documents it retrieved.
+  # Retrieved ids must use the generator's doc ids (paths relative to --docs, e.g. REFERENCE.md).
+  type: http
+  url: http://localhost:8000/answer
+  timeout: 30
+  body_template:
+    question: "{input}"
+  response_path: answer
+  trace_path:
+    retrieved_ids: retrieved_ids
+scorers:
+  # Retriever: every source document of a case (metadata.expected_doc_ids) in the top 5.
+  # Unanswerable cases have no expected documents and are skipped by this scorer.
+  - type: retrieval
+    metric: recall@5
+  # Generator: graded against metadata.judge_criteria, written per category by `ai-eval generate`
+  # (unanswerable cases must decline instead of inventing an answer).
+  - type: llm_judge
+    provider: anthropic
+    model: claude-haiku-5-5
