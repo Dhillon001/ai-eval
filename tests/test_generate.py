@@ -28,7 +28,7 @@ from ai_eval.generate import (
     plan,
     write_cases,
 )
-from tests.fakes import FakeAnthropic, FakeAPIError, FakeOpenAI, FakeOpenAIByPrompt
+from fakes import FakeAnthropic, FakeAPIError, FakeOpenAI, FakeOpenAIByPrompt
 
 DOCS = [
     Document(doc_id="a.md", path="a.md", title="Alpha", format="markdown",
