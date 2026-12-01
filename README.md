@@ -443,6 +443,88 @@ Point it at your bot by switching the suite's adapter to `openai`, `anthropic` o
 
 ---
 
+## 🏭 Generating test sets
+
+The hardest part of evaluating a RAG system is the first 50 cases. `ai-eval generate` writes a starter set from the documents your system answers from: questions, expected answers and the ids of the documents that hold them. That gives you a test set on day one, and one for every new batch of documents after that.
+
+### 1. Generate from a folder of docs
+
+```bash
+ai-eval generate --docs knowledge_base/ --out datasets/kb_v1.jsonl --n 50 \
+  --provider anthropic --id-prefix kb
+# Generated 50/50 cases from 12 documents (87 chunks) with anthropic: answerable 30, unanswerable 10, multi_hop 10
+```
+
+Markdown and text files are loaded (a directory is walked recursively, hidden files skipped) and split into chunks of up to `--max-chars` (default 1200) that never cross a Markdown section. Each chunk becomes the source of one or more cases. Document ids are paths relative to `--docs` (`guides/setup.md`) and chunk ids are `<doc_id>#<n>`, so the ids stay the same between runs.
+
+| `--provider` | what writes the cases |
+|---|---|
+| `openai`, `anthropic` | a model (default `gpt-4o-mini` / `claude-haiku-5-5`, or `--model`) writes one question and answer per item as JSON. Output that can't be parsed is skipped and listed, never made up. Needs `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`. |
+| `mock` (default) | offline templates built from chunk headings and sentences. They're deterministic and free, but the questions read like templates. Use them for demos, CI and trying out the pipeline, not as your real test set. |
+
+The same documents, `--n`, `--categories` and `--seed` always pick the same chunks.
+
+### 2. Three kinds of question
+
+| category | what it tests | expected answer | `expected_doc_ids` |
+|---|---|---|---|
+| `answerable` | a fact from one chunk | taken from that chunk | its document |
+| `unanswerable` | an on-topic question the docs **don't** answer | a refusal ("The provided documents do not contain this information.") | empty |
+| `multi_hop` | facts from two chunks, from different documents when there are several | combines both | both documents |
+
+The default mix is 60/20/20. Change it with `--categories answerable,multi_hop` (equal weights) or `--categories answerable=3,unanswerable=1`. Don't drop `unanswerable`: a system that makes up an answer when retrieval comes back empty is the most common RAG failure, and only these cases catch it.
+
+Every case is a normal `EvalCase` and carries what the scorers need:
+
+```json
+{"id": "kb-007", "input": "How long are refunds available after purchase?", "expected": "Refunds are available for 30 days.",
+ "metadata": {"category": "answerable", "expected_doc_ids": ["policies/refunds.md"],
+              "source_chunk_ids": ["policies/refunds.md#2"], "source_chunk_shas": ["9c1e04b7a2d3"],
+              "judge_criteria": "The answer must agree with the expected answer and be supported by the source document.",
+              "tags": ["generated", "answerable"], "generator": "anthropic:claude-haiku-5-5", "grounding": 1.0}}
+```
+
+`expected_doc_ids` drives the `retrieval` scorer, `judge_criteria` (written for each category) drives `llm_judge`, and `tags` split the report by category. `source_chunk_shas` record which version of each chunk a case was written against, so after the docs change you can tell which cases are out of date.
+
+### 3. Quality filters drop the bad ones
+
+Generated cases are only as good as the worst ones. Before a case is written, it goes through these checks (all lexical, no model calls):
+
+- **Grounding.** At least `--min-grounding` (default 0.6) of the answer's content words must appear in the source chunk(s). A number in the answer that isn't in the source fails the case outright, because made-up figures are the most common way generated answers go wrong. Kept cases record their `metadata.grounding`.
+- **Near-duplicates.** A question whose content-word overlap with a question already kept reaches `--max-similarity` (default 0.9) is dropped. The first one is kept.
+- **Length.** Questions up to `--max-question-chars` (400) and answers up to `--max-answer-chars` (1000).
+
+Dropped cases are listed with the reason (`Filtered 3: near_duplicate 1, ungrounded 2`). `--no-filter` keeps everything.
+
+### 4. Review, then run
+
+The filters catch made-up and repeated answers. They don't catch a question that is grounded but useless. **Read a sample before you trust the set**: delete trivia, fix awkward wording, and add the questions real users ask. Then point a suite at the file and your RAG service:
+
+```yaml
+dataset: datasets/kb_v1.jsonl
+adapter: {type: http, url: http://localhost:8000/answer, body_template: {question: "{input}"},
+          response_path: answer, trace_path: {retrieved_ids: retrieved_ids}}
+scorers:
+  - type: retrieval        # were the source documents retrieved? (unanswerable cases are skipped)
+    metric: recall@5
+  - type: llm_judge        # is the answer right, and does it refuse when it should?
+    provider: anthropic
+    model: claude-haiku-5-5
+```
+
+Your service has to return retrieved ids in the generator's format (paths relative to `--docs`). See [Evaluating retrieval](docs/REFERENCE.md#-evaluating-retrieval-vs-generation) for the scorer.
+
+The repo includes a set generated this way from its own `docs/`: [`generated_docs_v1.jsonl`](datasets/examples/generated_docs_v1.jsonl) (24 cases: 14 answerable, 5 unanswerable, 5 multi-hop) with [`configs/generated_docs_suite.yaml`](configs/generated_docs_suite.yaml). Rebuild it offline with:
+
+```bash
+ai-eval generate --docs docs --out datasets/examples/generated_docs_v1.jsonl --n 24 --id-prefix docs
+# Generated 24/24 cases from 1 documents (38 chunks) with mock: answerable 14, unanswerable 5, multi_hop 5
+```
+
+> **Rule of thumb:** treat a generated set as a first draft. Version it (`kb_v1`, `kb_v2`), regenerate when the docs change, and keep the cases you've reviewed by hand in their own file so they don't get overwritten when you regenerate.
+
+---
+
 ## 📚 More
 
 Adapters, cost tracking, retries, the judge cache, benchmarks and every command are in the **[full reference](docs/REFERENCE.md)**.

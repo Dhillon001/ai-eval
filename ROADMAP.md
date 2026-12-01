@@ -50,7 +50,7 @@ Tests never hit real networks or API keys — use fakes in `tests/fakes.py` / in
 - [x] 35. Tests for generation with fake clients and the mock provider.
 - [x] 36. Core: quality filters — grounding check against the source chunk, near-duplicate question removal, length limits; tests.
 - [x] 37. Example: generated dataset from the repo's own docs (mock provider) + suite config.
-- [ ] 38. Docs: README "Generating test sets" section.
+- [x] 38. Docs: README "Generating test sets" section.
 
 ## Distribution and polish
 - [ ] 39. Packaging: complete PyPI metadata (classifiers, URLs, license), `python -m build` + `twine check` job in CI.
