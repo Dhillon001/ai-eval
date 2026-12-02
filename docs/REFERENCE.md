@@ -744,6 +744,7 @@ Cost: $0.0123 (system $0.0081 + judge $0.0042)
 | `ai-eval run` | run a suite, store results, write an HTML report | `--suite`, `--adapter`, `--model`, `-j/--concurrency`, `--min-pass-rate`, `--save-baseline`, `--no-cache` |
 | `ai-eval bench` | run one suite against several systems, ranked comparison table | `--suite`, `--adapter ADAPTER[:MODEL]` (repeat), `-j`, `--markdown`, `--out`, `--no-cache` |
 | `ai-eval list-runs` | table of recent runs | `--limit` |
+| `ai-eval trends` | pass rate, mean score and cost across a suite's stored runs, as a table and an HTML page | `--suite` (YAML path or suite name), `--limit`, `--out`, `--json` |
 | `ai-eval report` | (re)build a run's HTML report, or diff two runs side by side | `--run-id`, `--compare A B`, `--out` |
 | `ai-eval compare` | diff two runs; exit 1 on regressions | `--baseline` / `--baseline-file`, `--candidate` / `--candidate-file`, `--fail-on-score-drop` |
 

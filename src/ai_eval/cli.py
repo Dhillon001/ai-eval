@@ -22,9 +22,11 @@ from ai_eval.report import (
     regression_gate,
     write_calibration_report,
     write_compare_report,
+    write_trends_report,
 )
 from ai_eval.runner import run_suite
 from ai_eval.store import RunStore, load_run_file, save_run_file
+from ai_eval.trends import collect_trends, resolve_suite_name
 
 app = typer.Typer(no_args_is_help=True, help="Offline evaluation runner for AI systems")
 console = Console()
@@ -422,6 +424,86 @@ def list_runs(limit: int = typer.Option(20, "--limit")):
             r.created_at.isoformat(),
         )
     console.print(table)
+
+
+def _signed_cell(delta: Optional[float], spec: str, higher_is_better: bool = True, prefix: str = "") -> str:
+    if delta is None:
+        return ""
+    if abs(delta) < 1e-12:
+        return f" [dim](±{prefix}{0:{spec}})[/dim]"
+    color = "green" if (delta > 0) == higher_is_better else "red"
+    sign = "+" if delta > 0 else "-"
+    return f" [{color}]({sign}{prefix}{abs(delta):{spec}})[/{color}]"
+
+
+@app.command()
+def trends(
+    suite: str = typer.Option(..., "--suite", help="Suite YAML path or a suite name as stored in runs.db"),
+    limit: Optional[int] = typer.Option(
+        None, "--limit", min=1, help="Only the most recent N runs (default: every stored run)"
+    ),
+    out: Optional[Path] = typer.Option(
+        None, "--out", help="Output HTML path (default: .ai-eval/reports/trends-<suite>.html)"
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print the trend data as JSON instead of a table"),
+):
+    """Pass rate, mean score and cost across a suite's stored runs, as a table and an HTML page."""
+    root = _project_root()
+    try:
+        suite_name = resolve_suite_name(suite, root)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    store = RunStore.default(root)
+    res = collect_trends(store, suite_name, limit=limit)
+    if not res.points:
+        known = store.suite_names()
+        hint = f" Suites with runs: {', '.join(known)}" if known else ""
+        console.print(f"[red]No stored runs for suite {escape(suite_name)!r}.[/red]{escape(hint)}")
+        raise typer.Exit(code=1)
+
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", suite_name).strip("-") or "suite"
+    dest = out or Path(".ai-eval") / "reports" / f"trends-{slug}.html"
+    path = write_trends_report(res, dest if dest.is_absolute() else root / dest)
+
+    if as_json:
+        data = res.to_dict()
+        data["report"] = str(path)
+        print(json.dumps(data, indent=2))
+        return
+
+    table = Table(title=f"Trends: {escape(suite_name)} ({len(res.points)} runs, oldest first)")
+    for col in ("Created", "Run ID", "Adapter", "Model", "Pass rate", "Mean score", "Cost", "Errors"):
+        table.add_column(
+            col,
+            justify="right" if col in {"Pass rate", "Mean score", "Cost", "Errors"} else "left",
+            overflow="fold",
+            no_wrap=col in {"Created", "Run ID"},
+        )
+    prev = None
+    for p in res.points:
+        table.add_row(
+            p.created_at.strftime("%Y-%m-%d %H:%M"),
+            escape(p.run_id),
+            escape(p.adapter),
+            escape(p.model or "-"),
+            f"{p.pass_rate:.1%}" + _signed_cell(None if prev is None else p.pass_rate - prev.pass_rate, ".1%"),
+            f"{p.mean_score:.3f}" + _signed_cell(None if prev is None else p.mean_score - prev.mean_score, ".3f"),
+            f"${p.cost_usd:.4f}" if p.cost_usd is not None else "n/a",
+            str(p.errors),
+        )
+        prev = p
+    console.print(table)
+    if len(res.points) > 1:
+        line = (
+            f"Since first run: pass rate{_signed_cell(res.pass_rate_change, '.1%')} | "
+            f"mean score{_signed_cell(res.mean_score_change, '.3f')}"
+        )
+        if res.cost_change is not None:
+            line += f" | cost{_signed_cell(res.cost_change, '.4f', higher_is_better=False, prefix='$')}"
+        console.print(line)
+    if res.total_cost is not None:
+        console.print(f"Total cost across these runs: ${res.total_cost:.4f}")
+    console.print(f"Wrote {path}")
 
 
 def _load_run_ref(store: RunStore, ref: str) -> RunExport:

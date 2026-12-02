@@ -55,7 +55,7 @@ Tests never hit real networks or API keys — use fakes in `tests/fakes.py` / in
 ## Distribution and polish
 - [x] 39. Packaging: complete PyPI metadata (classifiers, URLs, license), `python -m build` + `twine check` job in CI.
 - [x] 40. Release workflow: publish to PyPI via trusted publishing as a `publish` job in `.github/workflows/release-tag.yml` that runs `needs: tag` when `needs.tag.outputs.created == 'true'` (tags pushed by GITHUB_TOKEN don't trigger other workflows); document the one-time PyPI setup for the owner.
-- [ ] 41. Core: `ai-eval trends --suite S` — pass rate, mean score and cost across stored runs, as a table and an HTML page.
+- [x] 41. Core: `ai-eval trends --suite S` — pass rate, mean score and cost across stored runs, as a table and an HTML page.
 - [ ] 42. Tests for trends.
 - [ ] 43. Core: `ai-eval init` — scaffold a suite YAML, dataset and CI workflow in a new project; tests.
 - [ ] 44. Docs site: mkdocs-material from README sections + GitHub Pages deploy workflow.

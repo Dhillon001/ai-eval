@@ -8,6 +8,7 @@ from ai_eval.calibrate import CalibrationItem, CalibrationResult, ConfusionMatri
 from ai_eval.models import CaseOutcome, EvalCase, EvalRunSummary, RunExport, ScoreResult
 from ai_eval.stats import ConfidenceInterval, compare_significance, mean_score_ci, pass_rate_ci
 from ai_eval.store import RunStore
+from ai_eval.trends import SuiteTrends, TrendPoint
 
 
 _BASE_CSS = """\
@@ -938,6 +939,198 @@ def write_calibration_report(
   {err_html}
   <h2>Cases</h2>
   {_calibration_rows(res.items)}
+</body>
+</html>
+"""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(doc, encoding="utf-8")
+    return out_path
+
+
+_TRENDS_CSS = """\
+    .chart { margin: 0.5rem 0 1.5rem; }
+    .chart svg { max-width: 100%; height: auto; }
+    .chart .axis { stroke: #ccc; stroke-width: 1; }
+    .chart .grid { stroke: #eee; stroke-width: 1; }
+    .chart .line { fill: none; stroke: #3366cc; stroke-width: 2; }
+    .chart .dot { fill: #3366cc; }
+    .chart text { font-size: 11px; fill: #666; }
+    .up { color: #2a7a2a; }
+    .down { color: #c33; }
+    td.num { text-align: right; white-space: nowrap; }
+    .note { color: #555; font-size: 0.9rem; }
+"""
+
+
+def _signed(delta: float | None, spec: str, higher_is_better: bool = True, prefix: str = "") -> str:
+    """A coloured +/- change for the HTML trends page ('' when there is nothing to compare)."""
+    if delta is None:
+        return ""
+    if abs(delta) < 1e-12:
+        return f"<span class='sub'>±{prefix}{0:{spec}}</span>"
+    good = (delta > 0) == higher_is_better
+    sign = "+" if delta > 0 else "−"
+    return f"<span class='{'up' if good else 'down'}'>{sign}{prefix}{abs(delta):{spec}}</span>"
+
+
+def _trend_chart(
+    title: str,
+    values: list[float | None],
+    labels: list[str],
+    fmt: str,
+    y_max: float | None = None,
+    prefix: str = "",
+) -> str:
+    """An inline SVG line chart (no JavaScript); each point carries a hover title. Missing
+    values (e.g. runs without a priced model) break the line instead of plotting as zero."""
+    known = [v for v in values if v is not None]
+    if not known:
+        return f"<h3>{html.escape(title)}</h3><p class='note'>No data.</p>"
+    w, h, left, right, top, bottom = 640, 170, 56, 16, 12, 24
+    top_v = y_max if y_max is not None else (max(known) or 1.0) * 1.1
+    n = len(values)
+
+    def x(i: int) -> float:
+        return left + (w - left - right) * (i / (n - 1) if n > 1 else 0.5)
+
+    def y(v: float) -> float:
+        return top + (h - top - bottom) * (1 - (v / top_v if top_v else 0))
+
+    parts = []
+    for frac in (0.0, 0.5, 1.0):
+        gy = y(top_v * frac)
+        parts.append(f"<line class='grid' x1='{left}' y1='{gy:.1f}' x2='{w - right}' y2='{gy:.1f}'/>")
+        parts.append(
+            f"<text x='{left - 6}' y='{gy + 4:.1f}' text-anchor='end'>{prefix}{top_v * frac:{fmt}}</text>"
+        )
+    parts.append(f"<line class='axis' x1='{left}' y1='{h - bottom}' x2='{w - right}' y2='{h - bottom}'/>")
+
+    segment: list[str] = []
+    segments: list[list[str]] = []
+    for i, v in enumerate(values):
+        if v is None:
+            if segment:
+                segments.append(segment)
+            segment = []
+            continue
+        segment.append(f"{x(i):.1f},{y(v):.1f}")
+    if segment:
+        segments.append(segment)
+    for seg in segments:
+        if len(seg) > 1:
+            parts.append(f"<polyline class='line' points='{' '.join(seg)}'/>")
+    for i, v in enumerate(values):
+        if v is not None:
+            tip = html.escape(f"{labels[i]}: {prefix}{v:{fmt}}")
+            parts.append(f"<circle class='dot' cx='{x(i):.1f}' cy='{y(v):.1f}' r='3.5'><title>{tip}</title></circle>")
+    parts.append(f"<text x='{left}' y='{h - 6}'>{html.escape(labels[0])}</text>")
+    if n > 1:
+        parts.append(f"<text x='{w - right}' y='{h - 6}' text-anchor='end'>{html.escape(labels[-1])}</text>")
+
+    return (
+        f"<h3>{html.escape(title)}</h3><div class='chart'>"
+        f"<svg viewBox='0 0 {w} {h}' width='{w}' height='{h}' role='img' aria-label='{html.escape(title)}'>"
+        f"{''.join(parts)}</svg></div>"
+    )
+
+
+def _trend_cards(trends: SuiteTrends) -> str:
+    latest, best = trends.latest, trends.best
+    assert latest is not None and best is not None
+    cost = latest.cost_usd
+    total_cost = trends.total_cost
+    cards = [
+        ("Runs", str(len(trends.points)), f"{trends.points[0].created_at:%Y-%m-%d} → {latest.created_at:%Y-%m-%d}"),
+        (
+            "Latest pass rate",
+            f"{latest.pass_rate:.1%}",
+            f"{latest.passed}/{latest.total} cases",
+            _signed(trends.pass_rate_change, ".1%"),
+        ),
+        (
+            "Latest mean score",
+            f"{latest.mean_score:.3f}",
+            "across all scorers",
+            _signed(trends.mean_score_change, ".3f"),
+        ),
+        (
+            "Latest cost",
+            f"${cost:.4f}" if cost is not None else "n/a",
+            f"${total_cost:.4f} across all runs" if total_cost is not None else "no priced model",
+            _signed(trends.cost_change, ".4f", higher_is_better=False, prefix="$"),
+        ),
+        ("Best pass rate", f"{best.pass_rate:.1%}", f"run {best.run_id}"),
+    ]
+    out = []
+    for card in cards:
+        label, value, sub = card[0], card[1], card[2]
+        change = card[3] if len(card) > 3 else ""
+        change_html = f"<div class='sub'>{change} since first run</div>" if change else ""
+        out.append(
+            f"<div class='card'><div class='label'>{html.escape(label)}</div>"
+            f"<div class='value'>{html.escape(value)}</div><div class='sub'>{html.escape(sub)}</div>"
+            f"{change_html}</div>"
+        )
+    return f"<section class='cards'>{''.join(out)}</section>"
+
+
+def _trend_rows(trends: SuiteTrends) -> str:
+    body = []
+    points = trends.points
+    for i in range(len(points) - 1, -1, -1):  # newest first
+        p = points[i]
+        prev: TrendPoint | None = points[i - 1] if i > 0 else None
+        d_pass = None if prev is None else p.pass_rate - prev.pass_rate
+        d_score = None if prev is None else p.mean_score - prev.mean_score
+        cls = "pass" if prev is None or (d_pass or 0) >= 0 else "fail"
+        body.append(
+            f"<tr class='{cls}'><td>{html.escape(p.created_at.strftime('%Y-%m-%d %H:%M'))}</td>"
+            f"<td><code>{html.escape(p.run_id)}</code></td>"
+            f"<td>{html.escape(p.adapter)}</td><td>{html.escape(p.model or '-')}</td>"
+            f"<td>{html.escape((p.git_sha or '-')[:10])}</td>"
+            f"<td class='num'>{p.pass_rate:.1%} {_signed(d_pass, '.1%')}</td>"
+            f"<td class='num'>{p.mean_score:.3f} {_signed(d_score, '.3f')}</td>"
+            f"<td class='num'>{'$' + format(p.cost_usd, '.4f') if p.cost_usd is not None else 'n/a'}</td>"
+            f"<td class='num'>{p.errors}</td></tr>"
+        )
+    return (
+        "<table><thead><tr><th>Created</th><th>Run</th><th>Adapter</th><th>Model</th><th>Git SHA</th>"
+        "<th>Pass rate (Δ prev)</th><th>Mean score (Δ prev)</th><th>Cost</th><th>Errors</th></tr></thead>"
+        f"<tbody>{''.join(body)}</tbody></table>"
+    )
+
+
+def write_trends_report(trends: SuiteTrends, out_path: Path) -> Path:
+    """HTML page of a suite's history: summary cards, pass rate / mean score / cost charts
+    (oldest run on the left) and a table of every run, newest first."""
+    title = f"Trends {trends.suite_name}"
+    if not trends.points:
+        content = "<p>No stored runs for this suite yet. Run <code>ai-eval run --suite ...</code> first.</p>"
+    else:
+        labels = [p.created_at.strftime("%Y-%m-%d %H:%M") for p in trends.points]
+        content = (
+            _trend_cards(trends)
+            + _trend_chart("Pass rate", [p.pass_rate for p in trends.points], labels, ".0%", y_max=1.0)
+            + _trend_chart(
+                "Mean score", [p.mean_score for p in trends.points], labels, ".2f",
+                y_max=max(1.0, max(p.mean_score for p in trends.points)),
+            )
+            + _trend_chart("Cost (USD)", [p.cost_usd for p in trends.points], labels, ".4f", prefix="$")
+            + "<h2>Runs</h2><p class='note'>Newest first; Δ is the change from the previous run.</p>"
+            + _trend_rows(trends)
+        )
+    doc = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>{html.escape(title)}</title>
+  <style>
+{_BASE_CSS}{_TRENDS_CSS}  </style>
+</head>
+<body>
+  <h1>Suite trends</h1>
+  <p>Suite: {html.escape(trends.suite_name)} | Runs: {len(trends.points)}</p>
+  {content}
 </body>
 </html>
 """

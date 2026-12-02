@@ -107,6 +107,23 @@ class RunStore:
             ).fetchall()
         return [self._row_to_summary(r) for r in rows]
 
+    def list_suite_runs(self, suite_name: str, limit: int | None = None) -> list[EvalRunSummary]:
+        """Runs of one suite, newest first (all of them unless ``limit`` is given)."""
+        sql = "SELECT * FROM runs WHERE suite_name = ? ORDER BY created_at DESC, rowid DESC"
+        params: tuple = (suite_name,)
+        if limit is not None:
+            sql += " LIMIT ?"
+            params += (limit,)
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [self._row_to_summary(r) for r in rows]
+
+    def suite_names(self) -> list[str]:
+        """Every suite name with at least one stored run, alphabetically."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT DISTINCT suite_name FROM runs ORDER BY suite_name").fetchall()
+        return [r["suite_name"] for r in rows]
+
     def get_run(self, run_id: str) -> EvalRunSummary | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
