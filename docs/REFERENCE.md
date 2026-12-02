@@ -789,6 +789,42 @@ Provider code is tested against the fakes in [`tests/fakes.py`](../tests/fakes.p
 sleeping. Pricing and cost math (`tests/test_pricing.py`) use round-number prices so expected
 costs are exact.
 
+## 📦 Releasing
+
+Releases are fully automated by [`release-tag.yml`](../.github/workflows/release-tag.yml).
+Bump `version` in `pyproject.toml` (and `ai_eval.__version__`) and merge to `main`:
+
+1. the `tag` job sees the new version, pushes the `vX.Y.Z` tag and creates a GitHub Release
+   (notes come from that version's `CHANGELOG.md` section);
+2. the `publish` job then runs (`needs: tag`, only when a new tag was created), builds the
+   sdist and wheel from the tag, runs `twine check --strict`, and uploads them to PyPI with
+   [trusted publishing](https://docs.pypi.org/trusted-publishers/) — no API token is stored.
+
+Publishing lives in the same workflow because tags pushed with `GITHUB_TOKEN` don't trigger
+other workflows. Re-running the workflow for a version that is already tagged does nothing.
+
+### One-time PyPI setup (repository owner)
+
+1. **PyPI:** sign in at [pypi.org](https://pypi.org), open *Your projects → Publishing*
+   (for a project that doesn't exist yet, use *Add a new pending publisher*) and add a
+   GitHub publisher with:
+
+   | field | value |
+   |---|---|
+   | PyPI project name | `ai-eval` |
+   | Owner | `Dhillon001` |
+   | Repository name | `ai-eval` |
+   | Workflow name | `release-tag.yml` |
+   | Environment name | `pypi` |
+
+2. **GitHub:** in *Settings → Environments*, create an environment named `pypi`.
+   Optionally add yourself as a required reviewer so every upload waits for your approval,
+   and restrict it to the `main` branch and `v*` tags.
+
+If the `ai-eval` name is already taken on PyPI, change `name` in `pyproject.toml` and the
+project name in both places above. Until the setup is done, the `publish` job fails with an
+OIDC/trusted-publisher error; the tag and GitHub Release are still created.
+
 ## 🗺️ Roadmap
 
 v0.2.0 is released — see [CHANGELOG.md](../CHANGELOG.md) for what's in it and
