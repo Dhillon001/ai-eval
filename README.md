@@ -135,6 +135,15 @@ ai-eval compare --baseline-file baseline.json --candidate-file candidate.json --
 
 Every run also writes an HTML report to `.ai-eval/reports/`.
 
+**Starting your own project?** `ai-eval init` scaffolds a starter suite, dataset and GitHub
+Actions workflow that pass offline on the mock adapter:
+
+```bash
+ai-eval init                       # evals/<dir>.yaml, evals/<dir>.jsonl, .github/workflows/ai-eval.yml
+ai-eval run --suite evals/<dir>.yaml --min-pass-rate 1
+ai-eval init --adapter openai --model gpt-4o-mini --force   # switch to a real model (key from a CI secret)
+```
+
 ---
 
 ## 🔧 Evaluating MCP servers

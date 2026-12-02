@@ -405,6 +405,55 @@ def generate(
     console.print(f"Wrote {out_path}")
 
 
+@app.command()
+def init(
+    directory: Path = typer.Argument(Path("."), help="Project directory to scaffold into (created if missing)"),
+    name: Optional[str] = typer.Option(None, "--name", help="Suite name (default: the directory name)"),
+    adapter: str = typer.Option(
+        "mock", "--adapter", help="Adapter for the starter suite: mock (offline), openai or anthropic"
+    ),
+    model: Optional[str] = typer.Option(None, "--model", help="Model for the openai/anthropic adapter"),
+    ci: bool = typer.Option(True, "--ci/--no-ci", help="Also write .github/workflows/ai-eval.yml"),
+    min_pass_rate: Optional[float] = typer.Option(
+        None, "--min-pass-rate", min=0.0, max=1.0,
+        help="Pass-rate gate in the CI workflow (default: 1.0 for mock, 0.75 otherwise)",
+    ),
+    install_spec: str = typer.Option(
+        "ai-eval", "--install-spec", help="What the CI workflow pip-installs (e.g. a pinned version or git URL)"
+    ),
+    force: bool = typer.Option(False, "--force", help="Overwrite scaffold files that already exist"),
+):
+    """Scaffold a starter suite YAML, dataset and CI workflow in a project."""
+    from ai_eval.scaffold import API_KEY_ENV, scaffold_project
+
+    root = directory if directory.is_absolute() else _project_root() / directory
+    try:
+        res = scaffold_project(
+            root, name=name, adapter=adapter, model=model, ci=ci, force=force,
+            min_pass_rate=min_pass_rate, install_spec=install_spec,
+        )
+    except FileExistsError as e:
+        console.print(f"[red]Not scaffolding: {escape(str(e))}[/red]")
+        raise typer.Exit(code=1) from e
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+
+    console.print(f"[green]Scaffolded suite[/green] {escape(res.suite_name)} ({res.adapter} adapter) in {root}")
+    for f in res.files:
+        if f.action != "unchanged":
+            console.print(f"  {f.action:<11} {escape(f.path)}")
+    console.print("Next steps:")
+    if directory != Path("."):
+        console.print(f"  cd {escape(str(directory))}")
+    if res.adapter != "mock":
+        key = API_KEY_ENV[res.adapter]
+        console.print(escape(f"  pip install 'ai-eval[{res.adapter}]' && export {key}=..."))
+    console.print(f"  ai-eval run --suite {res.suite_path} --min-pass-rate {res.min_pass_rate:g}")
+    console.print(f"  edit {res.dataset_path} with cases from your own product")
+    if res.workflow_path and res.adapter != "mock":
+        console.print(f"  add the {API_KEY_ENV[res.adapter]} repository secret for {res.workflow_path}")
+
+
 @app.command("list-runs")
 def list_runs(limit: int = typer.Option(20, "--limit")):
     store = RunStore.default(_project_root())
