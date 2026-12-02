@@ -13,7 +13,7 @@ test cases in, scored runs out, regressions caught before they merge.
 
 <br/>
 
-<img src="docs/overview.svg" alt="How ai-eval works: 1. write test cases in JSONL, 2. run them through your AI system (OpenAI, Anthropic, your HTTP API, or an offline mock), 3. score every answer (checklist, LLM judge, agent tool calls, retrieval), 4. compare against main and block the PR on regressions" width="100%"/>
+<img src="https://raw.githubusercontent.com/Dhillon001/ai-eval/main/docs/overview.svg" alt="How ai-eval works: 1. write test cases in JSONL, 2. run them through your AI system (OpenAI, Anthropic, your HTTP API, or an offline mock), 3. score every answer (checklist, LLM judge, agent tool calls, retrieval), 4. compare against main and block the PR on regressions" width="100%"/>
 
 </div>
 
