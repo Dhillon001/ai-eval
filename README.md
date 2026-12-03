@@ -538,6 +538,9 @@ ai-eval generate --docs docs --out datasets/examples/generated_docs_v1.jsonl --n
 
 Adapters, cost tracking, retries, the judge cache, benchmarks and every command are in the **[full reference](docs/REFERENCE.md)**.
 
+All of this is also on the **[docs site](https://dhillon001.github.io/ai-eval/)**, built from this README by
+[`scripts/build_docs.py`](scripts/build_docs.py) (`pip install -e ".[docs]" && python scripts/build_docs.py && mkdocs serve`).
+
 <div align="center">
 <sub>Built with ❤️ by <a href="https://github.com/Dhillon001">Harsharandeep Dhillon</a></sub>
 </div>

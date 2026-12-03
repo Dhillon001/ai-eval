@@ -790,6 +790,19 @@ Provider code is tested against the fakes in [`tests/fakes.py`](../tests/fakes.p
 sleeping. Pricing and cost math (`tests/test_pricing.py`) use round-number prices so expected
 costs are exact.
 
+The [docs site](https://dhillon001.github.io/ai-eval/) is generated from `README.md` and this
+page — edit those, never the generated `build/docs-src/`. Every README `## ` section must be
+assigned to a page in `PAGES` in [`scripts/build_docs.py`](../scripts/build_docs.py) (the
+build and `tests/test_docs_site.py` fail otherwise). Preview it locally:
+
+```bash
+pip install -e ".[docs]"
+python scripts/build_docs.py && mkdocs serve
+```
+
+`.github/workflows/docs.yml` builds it with `mkdocs build --strict` on PRs and deploys it to
+GitHub Pages from `main` (one-time setup: *Settings → Pages → Source: GitHub Actions*).
+
 ## 📦 Releasing
 
 Releases are fully automated by [`release-tag.yml`](../.github/workflows/release-tag.yml).

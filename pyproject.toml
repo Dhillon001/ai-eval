@@ -42,6 +42,7 @@ Changelog = "https://github.com/Dhillon001/ai-eval/blob/main/CHANGELOG.md"
 openai = ["openai>=1.0"]
 anthropic = ["anthropic>=0.40"]
 mcp = ["mcp>=2.0,<3"]
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5,<10"]
 dev = ["pytest>=8.0", "mcp>=2.0,<3"]
 
 [project.scripts]
@@ -62,6 +63,8 @@ include = [
   "datasets",
   "examples",
   "docs",
+  "scripts",
+  "mkdocs.yml",
   "README.md",
   "CHANGELOG.md",
   "LICENSE",

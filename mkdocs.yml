@@ -1,0 +1,81 @@
+# Docs site: https://dhillon001.github.io/ai-eval/
+# The pages are generated from README.md and docs/REFERENCE.md — edit those, not build/docs-src.
+#   pip install -e ".[docs]"
+#   python scripts/build_docs.py && mkdocs serve
+site_name: ai-eval
+site_description: Offline evaluation runner for LLM, RAG and agent systems
+site_url: https://dhillon001.github.io/ai-eval/
+site_author: Harsharandeep Dhillon
+repo_url: https://github.com/Dhillon001/ai-eval
+repo_name: Dhillon001/ai-eval
+edit_uri: ""
+docs_dir: build/docs-src
+site_dir: site
+copyright: Built by <a href="https://github.com/Dhillon001">Harsharandeep Dhillon</a> · MIT license
+
+theme:
+  name: material
+  features:
+    - navigation.instant
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+nav:
+  - Home: index.md
+  - Quick start: quickstart.md
+  - Scoring: scoring.md
+  - CI regression gate: ci-gate.md
+  - Evaluating MCP servers: mcp.md
+  - Statistical rigor: statistics.md
+  - Can you trust the judge?: judge-calibration.md
+  - Multi-turn conversations: multi-turn.md
+  - Generating test sets: test-generation.md
+  - Full reference: reference.md
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # GitHub-style anchors, so README links like #-statistical-rigor keep working.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
