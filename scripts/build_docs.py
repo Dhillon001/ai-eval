@@ -38,7 +38,7 @@ class Page:
 
 # Site pages in nav order. The README intro (before the first `## `) opens the home page.
 PAGES: tuple[Page, ...] = (
-    Page(INDEX, "Home", ("The problem", "How it works")),
+    Page(INDEX, "Home", ("What's new in v0.3", "The problem", "How it works")),
     Page("quickstart.md", "Quick start", ("Quick start",)),
     Page("scoring.md", "Scoring", ("RAG can fail in two places", "Scorers", "Example: catching a bad change")),
     Page("ci-gate.md", "CI regression gate", ("CI regression gate",)),

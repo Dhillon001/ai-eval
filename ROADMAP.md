@@ -59,7 +59,7 @@ Tests never hit real networks or API keys — use fakes in `tests/fakes.py` / in
 - [x] 42. Tests for trends.
 - [x] 43. Core: `ai-eval init` — scaffold a suite YAML, dataset and CI workflow in a new project; tests.
 - [x] 44. Docs site: mkdocs-material from README sections + GitHub Pages deploy workflow.
-- [ ] 45. Release v0.3.0: CHANGELOG, version bump in pyproject and `__init__`, README "What's new". The `v0.3.0` tag and GitHub Release are created automatically by `release-tag.yml` when the version bump lands on main — do not tag manually.
+- [x] 45. Release v0.3.0: CHANGELOG, version bump in pyproject and `__init__`, README "What's new". The `v0.3.0` tag and GitHub Release are created automatically by `release-tag.yml` when the version bump lands on main — do not tag manually.
 
 ---
 

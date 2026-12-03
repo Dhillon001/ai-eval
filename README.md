@@ -19,6 +19,19 @@ test cases in, scored runs out, regressions caught before they merge.
 
 ---
 
+## ✨ What's new in v0.3
+
+- **[Evaluate MCP servers](#-evaluating-mcp-servers)** — the `mcp` adapter lets Claude or GPT drive your server's tools; the `tool_use` scorer grades tool choice, arguments and efficiency.
+- **[Statistical rigor](#-statistical-rigor)** — `--repeats`, flaky-case detection, bootstrap CIs, and a `compare` gate that only fails on significant regressions (`--alpha`, `--min-effect`).
+- **[Judge calibration](#-can-you-trust-the-judge)** — `ai-eval calibrate` measures how often the LLM judge agrees with your human labels (accuracy, Cohen's kappa).
+- **[Multi-turn conversations](#-multi-turn-conversations)** — cases carry prior turns, adapters send them, and a `conversation` judge grades the whole dialogue.
+- **[Generated test sets](#-generating-test-sets)** — `ai-eval generate` writes answerable, unanswerable and multi-hop cases from your docs, with quality filters.
+- **New commands** — `ai-eval trends` tracks a suite across runs; `ai-eval init` scaffolds a suite, dataset and CI workflow.
+
+Full list in the [changelog](CHANGELOG.md).
+
+---
+
 ## 💡 The problem
 
 Changing a prompt, swapping a model, or adding documents to a knowledge base can **silently break answers that used to work**. Eyeballing a few chats won't catch it.
